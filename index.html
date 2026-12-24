@@ -14,5 +14,52 @@
 <body>
 <iframe src="https://script.google.com/macros/s/AKfycbxOyhthBKc-0LenFFIn6r6j1OTichjt1L2q347oVjOlQ-Z_WuMo5wbr7AgIv8ZQ091e/exec"
   title="Travel OS" allow="clipboard-read; clipboard-write; web-share; fullscreen"></iframe>
+<style>.rec{position:fixed;inset:0;z-index:9;background:#000a;display:flex;align-items:center;justify-content:center;font:16px system-ui,sans-serif}.rec>div{background:#fff;color:#111;border-radius:14px;padding:22px;width:min(300px,84vw);text-align:center}.rec b{display:block;font-size:34px;margin:8px 0 16px}.rec button{font:inherit;padding:11px 16px;border-radius:9px;border:1px solid #bbb;background:#fff;color:#111;margin:4px}.rec button.go{background:#1f3a6e;border-color:#1f3a6e;color:#fff}</style>
+<script>
+// Voice notes for TravelOS Feedback: Apps Script pages get no microphone, so this page records and hands the sound back.
+(() => {
+  const app = document.querySelector('iframe');
+  const fromApp = (w) => { for (let i = 0; w && i < 5; i++, w = w.parent) if (w === app.contentWindow) return true; return false; };
+  let busy = false;
+  addEventListener('message', async (e) => {
+    if (!e.data || e.data.tvh !== 'record' || !/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(e.origin) || !fromApp(e.source)) return;
+    const reply = (msg) => e.source.postMessage(msg, e.origin);
+    reply({ tvh: 'rec-open' });
+    if (busy) return;
+    busy = true;
+    const box = document.createElement('div');
+    box.className = 'rec';
+    box.innerHTML = '<div role="dialog" aria-label="Record voice note"><span>Starting the microphone…</span><b>0:00</b><button class="go" disabled>Stop and use</button><button>Cancel</button></div>';
+    document.body.appendChild(box);
+    const say = box.querySelector('span'), time = box.querySelector('b'), [use, cancel] = box.querySelectorAll('button');
+    let stream, rec, timer, keep = false, closed = false;
+    const close = () => { closed = true; clearInterval(timer); if (stream) stream.getTracks().forEach((t) => t.stop()); box.remove(); busy = false; };
+    cancel.onclick = () => { if (rec && rec.state !== 'inactive') rec.stop(); close(); };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (closed) return stream.getTracks().forEach((t) => t.stop());   // cancelled while the phone was asking
+      const parts = [];
+      rec = new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+      rec.ondataavailable = (ev) => parts.push(ev.data);
+      rec.onstop = () => {
+        if (!keep) return;
+        const r = new FileReader();
+        r.onload = () => { reply({ tvh: 'voice', data: r.result }); close(); };
+        r.readAsDataURL(new Blob(parts, { type: rec.mimeType }));
+      };
+      const stop = () => { if (rec.state === 'inactive') return; keep = true; use.disabled = true; rec.stop(); };
+      use.onclick = stop;
+      rec.start();
+      use.disabled = false;
+      say.textContent = 'Recording… speak now (up to 5 minutes)';
+      let s = 0;
+      timer = setInterval(() => { s++; time.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); if (s >= 300) stop(); }, 1000);
+    } catch (err) {
+      say.textContent = 'The microphone is blocked. Allow it for this site in your browser settings, or add a recording from your phone instead.';
+      use.remove();
+    }
+  });
+})();
+</script>
 </body>
 </html>
